@@ -1651,4 +1651,53 @@ mod tests {
     fn unique_read_write_aligned_7() {
         round_trip_at_offset(7);
     }
+
+    /// Round-trip a small `[u8; N]` value through `write_unsafe`/`read_unsafe` at `offset` within
+    /// an 8-aligned buffer. `[u8; N]` has alignment 1, so the pointer is only naturally aligned
+    /// when `offset % N == 0`; any other offset must be handled by splitting the access into
+    /// naturally-aligned chunks rather than performing a misaligned access of the full width.
+    fn round_trip_small_at_offset<const N: usize>(offset: usize) {
+        assert!(offset + N <= 32);
+        let mut buf = AlignedBuf([0u8; 32]);
+
+        let base = buf.0.as_mut_ptr();
+        // SAFETY: offset + N <= 32 (asserted above), and base is valid for 32 bytes.
+        let ptr = unsafe { NonNull::new_unchecked(base.add(offset).cast::<[u8; N]>()) };
+
+        let val = core::array::from_fn(|i| (i as u8).wrapping_mul(7).wrapping_add(3));
+
+        // SAFETY: ptr points into our local buffer, which is valid and unique.
+        let mut mmio = unsafe { UniqueMmioPointer::new(ptr) };
+
+        // SAFETY: writing to and reading from our buffer is safe.
+        unsafe { mmio.write_unsafe(val) };
+        // SAFETY: writing to and reading from our buffer is safe.
+        let readback = unsafe { mmio.read_unsafe() };
+        assert_eq!(readback, val, "round-trip failed at offset {offset}");
+    }
+
+    #[test]
+    fn unique_read_write_u2_misaligned() {
+        // offset 1: 2-byte type at a 1-aligned address must not be accessed as u16.
+        for offset in 0..8usize {
+            round_trip_small_at_offset::<2>(offset);
+        }
+    }
+
+    #[test]
+    fn unique_read_write_u4_misaligned() {
+        // offsets 1, 2, 3 (and 5, 6, 7): 4-byte type at a <4-aligned address must not be
+        // accessed as u32.
+        for offset in 0..8usize {
+            round_trip_small_at_offset::<4>(offset);
+        }
+    }
+
+    #[test]
+    fn unique_read_write_u8_misaligned() {
+        // offsets 1..7: 8-byte type at a <8-aligned address must not be accessed as u64.
+        for offset in 0..8usize {
+            round_trip_small_at_offset::<8>(offset);
+        }
+    }
 }

@@ -5,6 +5,10 @@
 ### Bugfixes
 
 - Fixed incorrect MSRV; it is now 1.88.
+- Fixed `MmioOps::read` and `MmioOps::write` performing accesses of width 2, 4 or 8 on
+  pointers that are not naturally aligned for that width (e.g. a `[u8; 4]` at a 1-aligned
+  address), which is unsound on platforms requiring naturally-aligned device access. Such
+  accesses now fall through to the alignment-aware chunked `read_slice`/`write_slice` path.
 
 ## 0.3.1
 
